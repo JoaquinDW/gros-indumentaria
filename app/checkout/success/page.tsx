@@ -1,7 +1,7 @@
 "use client"
 
 import { useSearchParams } from "next/navigation"
-import { useEffect } from "react"
+import { useEffect, useState } from "react"
 import Link from "next/link"
 import { Button } from "@/components/ui/button"
 import { CheckCircle, Package, Truck, Clock, Mail } from "lucide-react"
@@ -12,8 +12,9 @@ export default function CheckoutSuccessPage() {
   const method = searchParams.get("method")
   const ref = searchParams.get("ref")
   const paymentId = searchParams.get("payment_id")
-  const status = searchParams.get("status")
   const { clearCart } = useCart()
+  // Status confirmed by our server with Mercado Pago (the URL param can't be trusted)
+  const [status, setStatus] = useState<string | null>(searchParams.get("status"))
 
   // Clear cart when redirected from MercadoPago
   // The webhook will handle the actual payment status
@@ -23,15 +24,40 @@ export default function CheckoutSuccessPage() {
     }
   }, [method, clearCart])
 
+  // Record the payment on the order right away, in case the webhook never arrives
+  useEffect(() => {
+    if (method !== "mercadopago" || !paymentId || paymentId === "null") return
+    fetch("/api/payments/verify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ paymentId }),
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.status) setStatus(data.status)
+      })
+      .catch((error) => console.error("Error verifying payment:", error))
+  }, [method, paymentId])
+
+  const paymentNotApproved = method === "mercadopago" && !!status && status !== "approved"
+
   return (
     <div className="min-h-screen bg-background flex items-center justify-center py-12 px-4">
       <div className="text-center max-w-3xl w-full">
-        <CheckCircle className="h-24 w-24 text-green-500 mx-auto mb-6" />
-        <h1 className="text-4xl font-bold font-serif text-gros-black mb-4">¡Pedido Confirmado!</h1>
+        {paymentNotApproved ? (
+          <Clock className="h-24 w-24 text-yellow-500 mx-auto mb-6" />
+        ) : (
+          <CheckCircle className="h-24 w-24 text-green-500 mx-auto mb-6" />
+        )}
+        <h1 className="text-4xl font-bold font-serif text-gros-black mb-4">
+          {paymentNotApproved ? "Pago sin confirmar" : "¡Pedido Confirmado!"}
+        </h1>
         <p className="text-xl text-gray-600 mb-8">
           {method === "whatsapp"
             ? "Tu pedido ha sido enviado por WhatsApp. Nos pondremos en contacto pronto para confirmar los detalles y el pago."
-            : "¡Gracias por tu compra! Tu pago ha sido procesado exitosamente."}
+            : paymentNotApproved
+              ? "Todavía no recibimos la confirmación de tu pago. Vamos a procesar el pedido en cuanto Mercado Pago lo apruebe."
+              : "¡Gracias por tu compra! Tu pago ha sido procesado exitosamente."}
         </p>
 
         {/* Payment Details */}
@@ -57,8 +83,8 @@ export default function CheckoutSuccessPage() {
               {status && (
                 <div className="flex justify-between items-center py-2">
                   <span className="font-semibold">Estado:</span>
-                  <span className="font-semibold text-green-600 capitalize">
-                    {status === "approved" ? "Aprobado" : status}
+                  <span className={`font-semibold capitalize ${status === "approved" ? "text-green-600" : "text-yellow-600"}`}>
+                    {({ approved: "Aprobado", pending: "Pendiente", in_process: "En proceso", rejected: "Rechazado", null: "Sin pago" } as Record<string, string>)[status] ?? status}
                   </span>
                 </div>
               )}

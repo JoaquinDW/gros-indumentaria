@@ -43,6 +43,7 @@ export default function CheckoutPage() {
     province: "",
     provinceName: "",
     locality: "",
+    cp: "",
     notes: "",
     deliveryMethod: "correo" as "correo" | "club",
     clubId: "",
@@ -65,10 +66,8 @@ export default function CheckoutPage() {
   }
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
-    setFormData({
-      ...formData,
-      [e.target.name]: e.target.value,
-    })
+    const { name, value } = e.target
+    setFormData((prev) => ({ ...prev, [name]: value }))
   }
 
   const handleCheckout = async (method: "mercadopago" | "whatsapp") => {
@@ -76,6 +75,16 @@ export default function CheckoutPage() {
       setAlertModal({
         isOpen: true,
         message: "Por favor completa todos los campos requeridos",
+        type: "error",
+      })
+      return
+    }
+
+    // Validate province, locality and CP for home delivery
+    if (formData.deliveryMethod === "correo" && (!formData.province || !formData.locality.trim() || !formData.cp.trim())) {
+      setAlertModal({
+        isOpen: true,
+        message: "Por favor completa la provincia, la localidad y el código postal para el envío a domicilio",
         type: "error",
       })
       return
@@ -151,7 +160,7 @@ export default function CheckoutPage() {
         const selectedClub = clubs.find((c) => c.id.toString() === formData.clubId)
         deliveryInfo = `\n\nMétodo de entrega: Retiro en el club\nClub: ${selectedClub?.name || "No especificado"}`
       } else {
-        deliveryInfo = `\n\nMétodo de entrega: Envío a domicilio (Correo Argentino)\nDirección: ${formData.address}\nLocalidad: ${formData.locality}\nProvincia: ${formData.provinceName}`
+        deliveryInfo = `\n\nMétodo de entrega: Envío a domicilio (Correo Argentino)\nDirección: ${formData.address}\nLocalidad: ${formData.locality}\nCP: ${formData.cp}\nProvincia: ${formData.provinceName}`
       }
 
       const message = `Hola! Quiero hacer un pedido:\n\n${orderSummary}\n\nTotal: $${total}\n\nDatos de contacto:\nNombre: ${formData.name}\nEmail: ${formData.email}\nTeléfono: ${formData.phone}${deliveryInfo}${formData.notes ? `\n\nNotas: ${formData.notes}` : ""}`
@@ -234,20 +243,27 @@ export default function CheckoutPage() {
                   province={formData.province}
                   locality={formData.locality}
                   onProvinceChange={(provinceId, provinceName) => {
-                    setFormData({
-                      ...formData,
+                    setFormData((prev) => ({
+                      ...prev,
                       province: provinceId,
                       provinceName: provinceName,
                       locality: "", // Reset locality when province changes
-                    })
+                    }))
                   }}
                   onLocalityChange={(localityName) => {
-                    setFormData({
-                      ...formData,
-                      locality: localityName,
-                    })
+                    setFormData((prev) => ({ ...prev, locality: localityName }))
                   }}
                 />
+
+                <div>
+                  <label className="block text-sm font-bold text-gros-black mb-2">Código Postal *</label>
+                  <Input
+                    name="cp"
+                    value={formData.cp}
+                    onChange={handleInputChange}
+                    placeholder="Ej: 1414"
+                  />
+                </div>
 
                 {/* Delivery Method */}
                 <div>

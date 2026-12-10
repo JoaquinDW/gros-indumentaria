@@ -10,12 +10,23 @@ import { useCart } from "@/hooks/use-cart"
 export default function CheckoutPendingPage() {
   const searchParams = useSearchParams()
   const ref = searchParams.get("ref")
+  const paymentId = searchParams.get("payment_id")
   const { clearCart } = useCart()
 
   // Clear cart when redirected from MercadoPago with pending status
   useEffect(() => {
     clearCart()
   }, [clearCart])
+
+  // Record the payment on the order, in case the webhook never arrives
+  useEffect(() => {
+    if (!paymentId || paymentId === "null") return
+    fetch("/api/payments/verify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ paymentId }),
+    }).catch((error) => console.error("Error verifying payment:", error))
+  }, [paymentId])
 
   return (
     <div className="min-h-screen bg-background flex items-center justify-center">

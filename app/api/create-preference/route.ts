@@ -81,7 +81,7 @@ export async function POST(request: NextRequest) {
       if (customerData.address) {
         preferenceData.payer.address = {
           street_name: customerData.address,
-          zip_code: customerData.province || "",
+          zip_code: customerData.cp || "",
         }
       }
     }
@@ -94,14 +94,18 @@ export async function POST(request: NextRequest) {
       customer_address: customerData.address,
       customer_province: customerData.provinceName || customerData.province,
       customer_locality: customerData.locality,
+      customer_cp: customerData.cp,
       customer_notes: customerData.notes,
       delivery_method: customerData.deliveryMethod,
       club_id: customerData.clubId,
     }
 
-    // Only add notification_url if in production (localhost won't work)
+    // Only add notification_url and auto_return in production (Mercado Pago rejects localhost)
     if (!baseUrl.includes("localhost")) {
       preferenceData.notification_url = `${baseUrl}/api/webhooks/mercadopago`
+      // Send the buyer back to the site after an approved payment, so the
+      // success page can confirm the payment even if the webhook fails
+      preferenceData.auto_return = "approved"
     }
 
     console.info("Creating Mercado Pago preference", {
@@ -129,6 +133,7 @@ export async function POST(request: NextRequest) {
         customer_address: customerData.address || "",
         customer_province: customerData.provinceName || customerData.province || "",
         customer_locality: customerData.locality || "",
+        customer_cp: customerData.cp || "",
         items: items,
         total_amount: mpItems.reduce((sum: number, item: any) => sum + item.unit_price * item.quantity, 0),
         status: "pending",

@@ -173,6 +173,7 @@ export default function AdminPage() {
   // Orders state
   const [orders, setOrders] = useState<any[]>([])
   const [selectedOrder, setSelectedOrder] = useState<any | null>(null)
+  const [showUnpaidOrders, setShowUnpaidOrders] = useState(false)
 
   const [products, setProducts] = useState<any[]>([])
 
@@ -335,7 +336,8 @@ export default function AdminPage() {
       const response = await fetch("/api/orders")
       const data = await response.json()
       if (data.orders) {
-        setOrders(data.orders)
+        // Older webhook versions stored approved payments as "paid"
+        setOrders(data.orders.map((o: any) => (o.status === "paid" ? { ...o, status: "approved" } : o)))
       }
     } catch (error) {
       console.error("Error loading orders:", error)
@@ -413,8 +415,44 @@ export default function AdminPage() {
     }
   }
 
+  // A Mercado Pago order is created when the buyer is sent to pay. Until
+  // Mercado Pago confirms the payment it must not look like a real order.
+  const isUnpaidOrder = (order: any) =>
+    order.payment_method === "mercado_pago" && order.payment_status !== "approved" && order.status === "pending"
+
+  const unpaidOrdersCount = orders.filter(isUnpaidOrder).length
+  const visibleOrders = showUnpaidOrders ? orders : orders.filter((order) => !isUnpaidOrder(order))
+
+  const PAYMENT_STATUS_LABELS: Record<string, string> = {
+    approved: "Pago aprobado",
+    pending: "Sin pago",
+    in_process: "Pago en revisión",
+    authorized: "Pago autorizado",
+    in_mediation: "Pago en disputa",
+    rejected: "Pago rechazado",
+    cancelled: "Pago cancelado",
+    refunded: "Pago devuelto",
+    charged_back: "Contracargo",
+  }
+
+  const paymentBadge = (order: any) => {
+    if (order.payment_method !== "mercado_pago") return null
+    const status = order.payment_status || "pending"
+    const color =
+      status === "approved"
+        ? "bg-green-100 text-green-800"
+        : ["rejected", "cancelled", "refunded", "charged_back"].includes(status)
+          ? "bg-red-100 text-red-800"
+          : "bg-yellow-100 text-yellow-800"
+    return (
+      <span className={`inline-block mt-1 px-2 py-0.5 rounded text-xs font-semibold ${color}`}>
+        {PAYMENT_STATUS_LABELS[status] ?? status}
+      </span>
+    )
+  }
+
   const exportOrdersToXLSX = () => {
-    if (orders.length === 0) return
+    if (visibleOrders.length === 0) return
 
     const STATUS_LABELS: Record<string, string> = {
       pending: "Pendiente",
@@ -432,7 +470,7 @@ export default function AdminPage() {
 
     const rows: Record<string, any>[] = []
 
-    for (const order of orders) {
+    for (const order of visibleOrders) {
       const baseRow = {
         "N° Pedido": order.order_number,
         "Fecha": new Date(order.created_at).toLocaleString("es-AR", {
@@ -444,9 +482,11 @@ export default function AdminPage() {
         "Teléfono": order.customer_phone ?? "",
         "Provincia": order.customer_province ?? "",
         "Localidad": order.customer_locality ?? "",
+        "CP": order.customer_cp ?? "",
         "Dirección": order.customer_address ?? "",
         "Método de entrega": DELIVERY_LABELS[order.delivery_method] ?? order.delivery_method ?? "",
         "Estado": STATUS_LABELS[order.status] ?? order.status,
+        "Pago": order.payment_method === "mercado_pago" ? PAYMENT_STATUS_LABELS[order.payment_status || "pending"] ?? order.payment_status : "",
         "Método de pago": order.payment_method ?? "",
         "Total": order.total_amount,
         "Notas": order.notes ?? "",
@@ -562,6 +602,7 @@ export default function AdminPage() {
     if (order.customer_phone) field("Teléfono", order.customer_phone)
     if (order.customer_province) field("Provincia", order.customer_province)
     if (order.customer_locality) field("Localidad", order.customer_locality)
+    if (order.customer_cp) field("Código Postal", order.customer_cp)
     if (order.customer_address) field("Dirección", order.customer_address)
 
     y += 4
@@ -1986,11 +2027,11 @@ export default function AdminPage() {
             <div>
               <div className="flex items-center justify-between mb-6">
                 <h2 className="text-2xl font-bold" style={{ color: "var(--gros-black)" }}>
-                  Gestión de Pedidos ({orders.length})
+                  Gestión de Pedidos ({visibleOrders.length})
                 </h2>
                 <Button
                   onClick={exportOrdersToXLSX}
-                  disabled={orders.length === 0}
+                  disabled={visibleOrders.length === 0}
                   variant="outline"
                   className="border-green-600 text-green-700 hover:bg-green-50 font-semibold"
                 >
@@ -1999,8 +2040,19 @@ export default function AdminPage() {
                 </Button>
               </div>
 
+              {unpaidOrdersCount > 0 && (
+                <label className="flex items-center gap-2 mb-4 text-sm text-gray-600 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={showUnpaidOrders}
+                    onChange={(e) => setShowUnpaidOrders(e.target.checked)}
+                  />
+                  Mostrar pedidos sin pago confirmado de Mercado Pago ({unpaidOrdersCount})
+                </label>
+              )}
+
               <div className="space-y-4">
-                {orders.map((order) => (
+                {visibleOrders.map((order) => (
                   <Card key={order.id} className="p-6">
                     <div className="grid grid-cols-1 md:grid-cols-5 gap-4 items-center mb-4">
                       <div>
@@ -2021,6 +2073,7 @@ export default function AdminPage() {
                         <p className="font-bold text-lg" style={{ color: "var(--gros-red)" }}>
                           ${order.total_amount}
                         </p>
+                        {paymentBadge(order)}
                       </div>
                       <div>
                         <p className="text-xs text-gray-500 font-bold">ESTADO</p>
@@ -2083,6 +2136,9 @@ export default function AdminPage() {
                         {selectedOrder.customer_locality && (
                           <p><span className="font-semibold">Localidad:</span> {selectedOrder.customer_locality}</p>
                         )}
+                        {selectedOrder.customer_cp && (
+                          <p><span className="font-semibold">Código Postal:</span> {selectedOrder.customer_cp}</p>
+                        )}
                         {selectedOrder.customer_address && (
                           <p className="sm:col-span-2"><span className="font-semibold">Dirección:</span> {selectedOrder.customer_address}</p>
                         )}
@@ -2123,6 +2179,7 @@ export default function AdminPage() {
                       <h3 className="font-bold text-sm uppercase text-gray-500 mb-2">Pago</h3>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-1 text-sm">
                         <p><span className="font-semibold">Método:</span> {selectedOrder.payment_method}</p>
+                        <p><span className="font-semibold">Estado del pago:</span> {paymentBadge(selectedOrder) ?? "-"}</p>
                         {selectedOrder.transaction_amount != null && (
                           <p><span className="font-semibold">Monto transacción:</span> ${selectedOrder.transaction_amount}</p>
                         )}
