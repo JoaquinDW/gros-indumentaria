@@ -128,6 +128,37 @@ function SortableProductCard({
   )
 }
 
+const ORDER_STATUS_OPTIONS = [
+  { value: "pending", label: "Pendiente", tab: "Pendientes" },
+  { value: "approved", label: "Aprobado", tab: "Aprobados" },
+  { value: "in_production", label: "En producción", tab: "En producción" },
+  { value: "shipped", label: "Enviado", tab: "Enviados" },
+  { value: "delivered", label: "Entregado", tab: "Entregados" },
+  { value: "rejected", label: "Rechazado", tab: "Rechazados" },
+]
+
+const ORDER_STATUS_LABEL: Record<string, string> = Object.fromEntries(
+  ORDER_STATUS_OPTIONS.map((option) => [option.value, option.label]),
+)
+
+/** $25000 -> $25.000 */
+const formatPrice = (amount: number | string | null | undefined) =>
+  `$${Number(amount ?? 0).toLocaleString("es-AR", { maximumFractionDigits: 2 })}`
+
+/** Lowercase without accents, so "Maria" finds "María". */
+const normalizeSearch = (value: unknown) =>
+  String(value ?? "")
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+
+const orderItemsSummary = (items: any[] | null | undefined) => {
+  if (!Array.isArray(items) || items.length === 0) return null
+  const quantity = items.reduce((sum, item) => sum + (Number(item.quantity) || 1), 0)
+  const names = items.map((item) => item.product_name || item.name).filter(Boolean)
+  return `${quantity} ${quantity === 1 ? "prenda" : "prendas"}${names.length ? ` · ${names.join(", ")}` : ""}`
+}
+
 export default function AdminPage() {
   const router = useRouter()
   const searchParams = useSearchParams()
@@ -163,6 +194,8 @@ export default function AdminPage() {
     title: string
     message: string
     onConfirm: () => void
+    confirmText?: string
+    variant?: "danger" | "warning" | "info"
   }>({
     isOpen: false,
     title: "",
@@ -174,6 +207,9 @@ export default function AdminPage() {
   const [orders, setOrders] = useState<any[]>([])
   const [selectedOrder, setSelectedOrder] = useState<any | null>(null)
   const [showUnpaidOrders, setShowUnpaidOrders] = useState(false)
+  const [orderStatusFilter, setOrderStatusFilter] = useState("all")
+  const [orderSearch, setOrderSearch] = useState("")
+  const [orderClubFilter, setOrderClubFilter] = useState("all") // "all" | "none" | club id
 
   const [products, setProducts] = useState<any[]>([])
 
@@ -421,7 +457,66 @@ export default function AdminPage() {
     order.payment_method === "mercado_pago" && order.payment_status !== "approved" && order.status === "pending"
 
   const unpaidOrdersCount = orders.filter(isUnpaidOrder).length
-  const visibleOrders = showUnpaidOrders ? orders : orders.filter((order) => !isUnpaidOrder(order))
+
+  const clubNameById: Record<string, string> = Object.fromEntries(
+    [...clubs, ...organizations].map((club: any) => [String(club.id), club.name]),
+  )
+  const clubFilterOptions = Array.from(new Set(orders.map((order) => order.club_id).filter(Boolean).map(String)))
+    .map((id) => ({ id, name: clubNameById[id] ?? `Club #${id}` }))
+    .sort((a, b) => a.name.localeCompare(b.name, "es"))
+  const hasOrdersWithoutClub = orders.some((order) => !order.club_id)
+
+  const orderSearchTerm = normalizeSearch(orderSearch.trim())
+  const orderSearchDigits = orderSearch.replace(/\D/g, "")
+  const matchesOrderSearch = (order: any) => {
+    if (!orderSearchTerm) return true
+    const textMatch = [order.order_number, order.customer_name, order.customer_email, order.customer_phone].some(
+      (field) => normalizeSearch(field).includes(orderSearchTerm),
+    )
+    // Phones are typed in many formats: compare digits only
+    const phoneMatch =
+      orderSearchDigits.length >= 3 && String(order.customer_phone ?? "").replace(/\D/g, "").includes(orderSearchDigits)
+    return textMatch || phoneMatch
+  }
+  const matchesOrderClub = (order: any) =>
+    orderClubFilter === "all" ||
+    (orderClubFilter === "none" ? !order.club_id : String(order.club_id) === orderClubFilter)
+
+  // Every filter except the status tab: the tab counters are computed from this
+  const filteredOrders = orders
+    .filter((order) => showUnpaidOrders || !isUnpaidOrder(order))
+    .filter(matchesOrderSearch)
+    .filter(matchesOrderClub)
+  const orderStatusCounts = filteredOrders.reduce<Record<string, number>>((counts, order) => {
+    counts[order.status] = (counts[order.status] ?? 0) + 1
+    return counts
+  }, {})
+  const visibleOrders =
+    orderStatusFilter === "all" ? filteredOrders : filteredOrders.filter((order) => order.status === orderStatusFilter)
+  const hasActiveOrderFilters = orderStatusFilter !== "all" || !!orderSearchTerm || orderClubFilter !== "all"
+
+  const clearOrderFilters = () => {
+    setOrderStatusFilter("all")
+    setOrderSearch("")
+    setOrderClubFilter("all")
+  }
+
+  // Changing the status emails the customer (and clubs), so ask first
+  const requestOrderStatusChange = (order: any, newStatus: string) => {
+    if (newStatus === order.status) return
+    setConfirmDialog({
+      isOpen: true,
+      title: `¿Pasar a "${ORDER_STATUS_LABEL[newStatus] ?? newStatus}"?`,
+      message: `Pedido ${order.order_number} de ${order.customer_name}: pasa de "${
+        ORDER_STATUS_LABEL[order.status] ?? order.status
+      }" a "${ORDER_STATUS_LABEL[newStatus] ?? newStatus}". Se le va a avisar por mail al cliente${
+        newStatus !== "pending" ? " y a los clubes relacionados" : ""
+      }.`,
+      confirmText: "Cambiar estado",
+      variant: "warning",
+      onConfirm: () => updateOrderStatus(order.id, newStatus),
+    })
+  }
 
   const PAYMENT_STATUS_LABELS: Record<string, string> = {
     approved: "Pago aprobado",
@@ -435,9 +530,19 @@ export default function AdminPage() {
     charged_back: "Contracargo",
   }
 
-  const paymentBadge = (order: any) => {
+  // Payment status to show for an order, or null when there is nothing reliable
+  // to say. Orders that never received a payment from Mercado Pago (no payment
+  // id) but were already moved past "pending" by the admin were confirmed by
+  // hand: calling them "Sin pago" would be wrong.
+  const paymentStatusOf = (order: any): string | null => {
     if (order.payment_method !== "mercado_pago") return null
-    const status = order.payment_status || "pending"
+    if (!order.mercado_pago_payment_id && order.status !== "pending") return null
+    return order.payment_status || "pending"
+  }
+
+  const paymentBadge = (order: any) => {
+    const status = paymentStatusOf(order)
+    if (!status) return null
     const color =
       status === "approved"
         ? "bg-green-100 text-green-800"
@@ -486,7 +591,10 @@ export default function AdminPage() {
         "Dirección": order.customer_address ?? "",
         "Método de entrega": DELIVERY_LABELS[order.delivery_method] ?? order.delivery_method ?? "",
         "Estado": STATUS_LABELS[order.status] ?? order.status,
-        "Pago": order.payment_method === "mercado_pago" ? PAYMENT_STATUS_LABELS[order.payment_status || "pending"] ?? order.payment_status : "",
+        "Pago": (() => {
+          const status = paymentStatusOf(order)
+          return status ? PAYMENT_STATUS_LABELS[status] ?? status : ""
+        })(),
         "Método de pago": order.payment_method ?? "",
         "Total": order.total_amount,
         "Notas": order.notes ?? "",
@@ -654,7 +762,7 @@ export default function AdminPage() {
         item.size ?? "",
         item.color ?? "",
         item.fabric ?? "",
-        item.unit_price != null ? `$${item.unit_price}` : "",
+        (item.unit_price ?? item.price) != null ? formatPrice(item.unit_price ?? item.price) : "",
       ]
 
       if (hasPersonalization) {
@@ -686,7 +794,7 @@ export default function AdminPage() {
     doc.setFontSize(12)
     doc.setFont("helvetica", "bold")
     doc.setTextColor(...RED)
-    const totalText = `Total: $${order.total_amount}`
+    const totalText = `Total: ${formatPrice(order.total_amount)}`
     const totalWidth = doc.getTextWidth(totalText)
     doc.text(totalText, 196 - totalWidth, y)
 
@@ -2040,6 +2148,57 @@ export default function AdminPage() {
                 </Button>
               </div>
 
+              {/* Status tabs */}
+              <div className="flex gap-2 overflow-x-auto pb-2 mb-4" role="tablist" aria-label="Filtrar por estado">
+                {[{ value: "all", tab: "Todos" }, ...ORDER_STATUS_OPTIONS].map((option) => {
+                  const active = orderStatusFilter === option.value
+                  const count =
+                    option.value === "all" ? filteredOrders.length : orderStatusCounts[option.value] ?? 0
+                  return (
+                    <button
+                      key={option.value}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => setOrderStatusFilter(option.value)}
+                      className={`shrink-0 px-4 py-2 rounded-full text-sm font-semibold border transition-colors ${
+                        active ? "text-white border-transparent" : "bg-white text-gray-700 border-gray-300 hover:bg-gray-50"
+                      }`}
+                      style={active ? { backgroundColor: "var(--gros-red)" } : undefined}
+                    >
+                      {option.tab}
+                      <span className={`ml-2 text-xs ${active ? "text-white/80" : "text-gray-400"}`}>{count}</span>
+                    </button>
+                  )
+                })}
+              </div>
+
+              {/* Search and club filter */}
+              <div className="flex flex-col sm:flex-row gap-3 mb-3">
+                <Input
+                  type="search"
+                  value={orderSearch}
+                  onChange={(e) => setOrderSearch(e.target.value)}
+                  placeholder="Buscar por cliente, email, teléfono o N° de pedido"
+                  aria-label="Buscar pedidos"
+                  className="sm:max-w-md"
+                />
+                <select
+                  value={orderClubFilter}
+                  onChange={(e) => setOrderClubFilter(e.target.value)}
+                  aria-label="Filtrar por club"
+                  className="h-9 px-3 border border-gray-300 rounded-md text-sm bg-white"
+                >
+                  <option value="all">Todos los clubes</option>
+                  {hasOrdersWithoutClub && <option value="none">Sin club</option>}
+                  {clubFilterOptions.map((club) => (
+                    <option key={club.id} value={club.id}>
+                      {club.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
               {unpaidOrdersCount > 0 && (
                 <label className="flex items-center gap-2 mb-4 text-sm text-gray-600 cursor-pointer select-none">
                   <input
@@ -2051,27 +2210,53 @@ export default function AdminPage() {
                 </label>
               )}
 
+              {visibleOrders.length === 0 && (
+                <Card className="p-10 text-center text-gray-600">
+                  <p className="font-semibold">
+                    {orders.length === 0 ? "Todavía no hay pedidos." : "No hay pedidos que coincidan con los filtros."}
+                  </p>
+                  {hasActiveOrderFilters && (
+                    <Button variant="outline" className="mt-4" onClick={clearOrderFilters}>
+                      Limpiar filtros
+                    </Button>
+                  )}
+                </Card>
+              )}
+
               <div className="space-y-4">
-                {visibleOrders.map((order) => (
+                {visibleOrders.map((order) => {
+                  const itemsSummary = orderItemsSummary(order.items)
+                  const clubName = order.club_id ? clubNameById[String(order.club_id)] : null
+                  return (
                   <Card key={order.id} className="p-6">
-                    <div className="grid grid-cols-1 md:grid-cols-5 gap-4 items-center mb-4">
+                    <div className="grid grid-cols-1 md:grid-cols-5 gap-4 items-center">
                       <div>
                         <p className="text-xs text-gray-500 font-bold">NÚMERO</p>
                         <p className="font-bold" style={{ color: "var(--gros-black)" }}>
                           {order.order_number}
                         </p>
+                        <p className="text-xs text-gray-600">
+                          {new Date(order.created_at).toLocaleString("es-AR", {
+                            day: "2-digit",
+                            month: "2-digit",
+                            year: "numeric",
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })}
+                        </p>
                       </div>
-                      <div>
+                      <div className="min-w-0">
                         <p className="text-xs text-gray-500 font-bold">CLIENTE</p>
                         <p className="font-bold" style={{ color: "var(--gros-black)" }}>
                           {order.customer_name}
                         </p>
-                        <p className="text-xs text-gray-600">{order.customer_email}</p>
+                        <p className="text-xs text-gray-600 truncate">{order.customer_email}</p>
+                        {clubName && <p className="text-xs text-gray-600 truncate">Club: {clubName}</p>}
                       </div>
                       <div>
                         <p className="text-xs text-gray-500 font-bold">TOTAL</p>
                         <p className="font-bold text-lg" style={{ color: "var(--gros-red)" }}>
-                          ${order.total_amount}
+                          {formatPrice(order.total_amount)}
                         </p>
                         {paymentBadge(order)}
                       </div>
@@ -2079,15 +2264,15 @@ export default function AdminPage() {
                         <p className="text-xs text-gray-500 font-bold">ESTADO</p>
                         <select
                           value={order.status}
-                          onChange={(e) => updateOrderStatus(order.id, e.target.value)}
+                          onChange={(e) => requestOrderStatusChange(order, e.target.value)}
+                          aria-label={`Estado del pedido ${order.order_number}`}
                           className="px-3 py-1 border border-gray-300 rounded text-sm"
                         >
-                          <option value="pending">Pendiente</option>
-                          <option value="approved">Aprobado</option>
-                          <option value="in_production">En producción</option>
-                          <option value="shipped">Enviado</option>
-                          <option value="delivered">Entregado</option>
-                          <option value="rejected">Rechazado</option>
+                          {ORDER_STATUS_OPTIONS.map((option) => (
+                            <option key={option.value} value={option.value}>
+                              {option.label}
+                            </option>
+                          ))}
                         </select>
                       </div>
                       <div className="text-right">
@@ -2100,8 +2285,14 @@ export default function AdminPage() {
                         </Button>
                       </div>
                     </div>
+                    {itemsSummary && (
+                      <p className="mt-4 pt-3 border-t text-sm text-gray-600 truncate" title={itemsSummary}>
+                        {itemsSummary}
+                      </p>
+                    )}
                   </Card>
-                ))}
+                  )
+                })}
               </div>
 
               {/* Order Detail Modal */}
@@ -2162,15 +2353,15 @@ export default function AdminPage() {
                       <h3 className="font-bold text-sm uppercase text-gray-500 mb-2">Estado del Pedido</h3>
                       <select
                         value={selectedOrder.status}
-                        onChange={(e) => updateOrderStatus(selectedOrder.id, e.target.value)}
+                        onChange={(e) => requestOrderStatusChange(selectedOrder, e.target.value)}
+                        aria-label="Estado del pedido"
                         className="px-3 py-1 border border-gray-300 rounded text-sm"
                       >
-                        <option value="pending">Pendiente</option>
-                        <option value="approved">Aprobado</option>
-                        <option value="in_production">En producción</option>
-                        <option value="shipped">Enviado</option>
-                        <option value="delivered">Entregado</option>
-                        <option value="rejected">Rechazado</option>
+                        {ORDER_STATUS_OPTIONS.map((option) => (
+                          <option key={option.value} value={option.value}>
+                            {option.label}
+                          </option>
+                        ))}
                       </select>
                     </div>
 
@@ -2181,7 +2372,7 @@ export default function AdminPage() {
                         <p><span className="font-semibold">Método:</span> {selectedOrder.payment_method}</p>
                         <p><span className="font-semibold">Estado del pago:</span> {paymentBadge(selectedOrder) ?? "-"}</p>
                         {selectedOrder.transaction_amount != null && (
-                          <p><span className="font-semibold">Monto transacción:</span> ${selectedOrder.transaction_amount}</p>
+                          <p><span className="font-semibold">Monto transacción:</span> {formatPrice(selectedOrder.transaction_amount)}</p>
                         )}
                         {selectedOrder.payment_status_detail && (
                           <p><span className="font-semibold">Detalle:</span> {selectedOrder.payment_status_detail}</p>
@@ -2202,7 +2393,7 @@ export default function AdminPage() {
                                 {item.size && <p>Talle: {item.size}</p>}
                                 {item.color && <p>Color: {item.color}</p>}
                                 {item.fabric && <p>Tela: {item.fabric}</p>}
-                                {item.unit_price != null && <p>Precio unitario: ${item.unit_price}</p>}
+                                {(item.unit_price ?? item.price) != null && <p>Precio unitario: {formatPrice(item.unit_price ?? item.price)}</p>}
                                 {(item.personalization_name || item.personalizationName) && (
                                   <p className="col-span-2 font-semibold text-red-600">
                                     Nombre: {item.personalization_name || item.personalizationName}
@@ -2228,7 +2419,7 @@ export default function AdminPage() {
                     {/* Total */}
                     <div className="flex justify-end border-t pt-4">
                       <p className="text-lg font-bold" style={{ color: "var(--gros-red)" }}>
-                        Total: ${selectedOrder.total_amount}
+                        Total: {formatPrice(selectedOrder.total_amount)}
                       </p>
                     </div>
 
@@ -3493,9 +3684,9 @@ export default function AdminPage() {
         onConfirm={confirmDialog.onConfirm}
         title={confirmDialog.title}
         message={confirmDialog.message}
-        confirmText="Eliminar"
+        confirmText={confirmDialog.confirmText ?? "Eliminar"}
         cancelText="Cancelar"
-        variant="danger"
+        variant={confirmDialog.variant ?? "danger"}
       />
     </div>
   )
