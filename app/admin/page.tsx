@@ -137,6 +137,21 @@ const ORDER_STATUS_OPTIONS = [
   { value: "rejected", label: "Rechazado", tab: "Rechazados" },
 ]
 
+const ORDERS_PER_PAGE = 20
+
+/** Page numbers to show, with "…" gaps: 1 … 4 5 6 … 12 */
+const paginationItems = (current: number, total: number): (number | "…")[] => {
+  if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1)
+  const pages = new Set([1, total, current - 1, current, current + 1].filter((p) => p >= 1 && p <= total))
+  const sorted = Array.from(pages).sort((a, b) => a - b)
+  const items: (number | "…")[] = []
+  sorted.forEach((page, i) => {
+    if (i > 0 && page - sorted[i - 1] > 1) items.push("…")
+    items.push(page)
+  })
+  return items
+}
+
 const ORDER_STATUS_LABEL: Record<string, string> = Object.fromEntries(
   ORDER_STATUS_OPTIONS.map((option) => [option.value, option.label]),
 )
@@ -210,6 +225,12 @@ export default function AdminPage() {
   const [orderStatusFilter, setOrderStatusFilter] = useState("all")
   const [orderSearch, setOrderSearch] = useState("")
   const [orderClubFilter, setOrderClubFilter] = useState("all") // "all" | "none" | club id
+  const [orderPage, setOrderPage] = useState(1)
+
+  // Any filter change starts again from the first page
+  useEffect(() => {
+    setOrderPage(1)
+  }, [orderStatusFilter, orderSearch, orderClubFilter, showUnpaidOrders])
 
   const [products, setProducts] = useState<any[]>([])
 
@@ -494,6 +515,16 @@ export default function AdminPage() {
   const visibleOrders =
     orderStatusFilter === "all" ? filteredOrders : filteredOrders.filter((order) => order.status === orderStatusFilter)
   const hasActiveOrderFilters = orderStatusFilter !== "all" || !!orderSearchTerm || orderClubFilter !== "all"
+
+  const orderTotalPages = Math.max(1, Math.ceil(visibleOrders.length / ORDERS_PER_PAGE))
+  const currentOrderPage = Math.min(orderPage, orderTotalPages)
+  const orderPageStart = (currentOrderPage - 1) * ORDERS_PER_PAGE
+  const pagedOrders = visibleOrders.slice(orderPageStart, orderPageStart + ORDERS_PER_PAGE)
+
+  const goToOrderPage = (page: number) => {
+    setOrderPage(Math.min(Math.max(1, page), orderTotalPages))
+    document.getElementById("orders-list-top")?.scrollIntoView({ behavior: "smooth", block: "start" })
+  }
 
   const clearOrderFilters = () => {
     setOrderStatusFilter("all")
@@ -2223,8 +2254,8 @@ export default function AdminPage() {
                 </Card>
               )}
 
-              <div className="space-y-4">
-                {visibleOrders.map((order) => {
+              <div id="orders-list-top" className="space-y-4 scroll-mt-4">
+                {pagedOrders.map((order) => {
                   const itemsSummary = orderItemsSummary(order.items)
                   const clubName = order.club_id ? clubNameById[String(order.club_id)] : null
                   return (
@@ -2294,6 +2325,58 @@ export default function AdminPage() {
                   )
                 })}
               </div>
+
+              {/* Pagination */}
+              {visibleOrders.length > ORDERS_PER_PAGE && (
+                <nav
+                  className="flex flex-col sm:flex-row items-center justify-between gap-3 mt-6"
+                  aria-label="Paginación de pedidos"
+                >
+                  <p className="text-sm text-gray-600">
+                    Mostrando {orderPageStart + 1}–{orderPageStart + pagedOrders.length} de {visibleOrders.length}
+                  </p>
+                  <div className="flex items-center gap-1">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => goToOrderPage(currentOrderPage - 1)}
+                      disabled={currentOrderPage === 1}
+                    >
+                      Anterior
+                    </Button>
+                    {paginationItems(currentOrderPage, orderTotalPages).map((item, i) =>
+                      item === "…" ? (
+                        <span key={`gap-${i}`} className="px-2 text-gray-400">
+                          …
+                        </span>
+                      ) : (
+                        <button
+                          key={item}
+                          type="button"
+                          onClick={() => goToOrderPage(item)}
+                          aria-current={item === currentOrderPage ? "page" : undefined}
+                          className={`min-w-8 h-8 px-2 rounded-md text-sm font-semibold border ${
+                            item === currentOrderPage
+                              ? "text-white border-transparent"
+                              : "bg-white text-gray-700 border-gray-300 hover:bg-gray-50"
+                          }`}
+                          style={item === currentOrderPage ? { backgroundColor: "var(--gros-red)" } : undefined}
+                        >
+                          {item}
+                        </button>
+                      ),
+                    )}
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => goToOrderPage(currentOrderPage + 1)}
+                      disabled={currentOrderPage === orderTotalPages}
+                    >
+                      Siguiente
+                    </Button>
+                  </div>
+                </nav>
+              )}
 
               {/* Order Detail Modal */}
               {selectedOrder && (

@@ -371,6 +371,18 @@ export async function sendAdminNotification(
   }
 }
 
+/**
+ * Product IDs of an order's items. The cart stores them as `productId`; older
+ * or hand-made items may use `product_id` or `id`.
+ */
+export function orderProductIds(items: any[] | null | undefined): number[] {
+  if (!Array.isArray(items)) return []
+  const ids = items
+    .map((item) => Number(item?.productId ?? item?.product_id ?? item?.id))
+    .filter((id) => Number.isInteger(id) && id > 0)
+  return Array.from(new Set(ids))
+}
+
 export async function notifyRelatedClubs(
   order: Order,
   type: "new_order" | "status_change",
@@ -386,10 +398,7 @@ export async function notifyRelatedClubs(
 
   // 2. Find clubs related to products in the order via club_products
   if (order.items && order.items.length > 0) {
-    // Extract product IDs from order items
-    const productIds = order.items
-      .map((item: any) => item.product_id || item.id)
-      .filter((id: any) => id != null)
+    const productIds = orderProductIds(order.items)
 
     if (productIds.length > 0) {
       const { data: clubProducts, error } = await supabase
