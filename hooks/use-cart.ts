@@ -63,7 +63,13 @@ export function useCart({ syncPrices = false }: { syncPrices?: boolean } = {}) {
     }
   }, [items, isLoading])
 
-  const addItem = useCallback((item: CartItem) => {
+  const addItem = useCallback((newItem: CartItem) => {
+    // Blank personalization means none, so "" and undefined merge together
+    const item: CartItem = {
+      ...newItem,
+      personalizationName: newItem.personalizationName?.trim() || undefined,
+      personalizationNumber: newItem.personalizationNumber?.trim() || undefined,
+    }
     setItems((prev) => {
       const existingItem = prev.find(
         (i) => i.productId === item.productId &&
@@ -82,12 +88,14 @@ export function useCart({ syncPrices = false }: { syncPrices?: boolean } = {}) {
     })
   }, [])
 
-  const updateQuantity = useCallback((productId: number, quantity: number) => {
-    setItems((prev) => prev.map((item) => (item.productId === productId ? { ...item, quantity } : item)))
+  // Both act on one cart line (by its position): the same product can be in
+  // several lines, e.g. one per personalized name and number.
+  const updateQuantity = useCallback((index: number, quantity: number) => {
+    setItems((prev) => prev.map((item, i) => (i === index ? { ...item, quantity } : item)))
   }, [])
 
-  const removeItem = useCallback((productId: number) => {
-    setItems((prev) => prev.filter((item) => item.productId !== productId))
+  const removeItem = useCallback((index: number) => {
+    setItems((prev) => prev.filter((_, i) => i !== index))
   }, [])
 
   const clearCart = useCallback(() => {

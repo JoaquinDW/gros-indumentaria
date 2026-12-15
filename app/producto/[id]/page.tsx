@@ -11,6 +11,7 @@ import { useRouter } from "next/navigation"
 import { AlertModal } from "@/components/ui/alert-modal"
 import { DiscountBadge, PriceTag } from "@/components/price-tag"
 import { formatDiscountEnd, productUnitPrice } from "@/lib/pricing"
+import { groupPersonalizations, type Personalization } from "@/lib/personalization"
 
 export default function ProductDetail({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params)
@@ -25,8 +26,9 @@ export default function ProductDetail({ params }: { params: Promise<{ id: string
   const [selectedSize, setSelectedSize] = useState("")
   const [selectedFabric, setSelectedFabric] = useState("")
   const [quantity, setQuantity] = useState(1)
-  const [personalizationName, setPersonalizationName] = useState("")
-  const [personalizationNumber, setPersonalizationNumber] = useState("")
+  // One name/number per unit; kept beyond the quantity so lowering and then
+  // raising it again does not lose what was typed
+  const [personalizations, setPersonalizations] = useState<Personalization[]>([])
   const { addItem } = useCart()
   const [alertModal, setAlertModal] = useState<{
     isOpen: boolean
@@ -87,6 +89,14 @@ export default function ProductDetail({ params }: { params: Promise<{ id: string
     }
   }
 
+  const updatePersonalization = (index: number, change: Personalization) => {
+    setPersonalizations((prev) => {
+      const next = [...prev]
+      next[index] = { ...next[index], ...change }
+      return next
+    })
+  }
+
   const handleFabricChange = (fabricName: string) => {
     setSelectedFabric(fabricName)
   }
@@ -119,19 +129,27 @@ export default function ProductDetail({ params }: { params: Promise<{ id: string
       })
       return
     }
-    addItem({
-      productId: product.id,
-      name: product.name,
-      price: unitPrice.price,
-      originalPrice: unitPrice.originalPrice,
-      quantity,
-      size: selectedSize,
-      color: "Sin color",
-      fabric: selectedFabric || "Sin especificar",
-      personalizationName: product.name_field_enabled ? personalizationName : undefined,
-      personalizationNumber: product.number_field_enabled ? personalizationNumber : undefined,
-      image: product.images[0],
-    })
+    // Each distinct name/number becomes its own cart line; identical or
+    // blank ones are grouped with their quantity
+    const lines = groupPersonalizations(
+      Array.from({ length: quantity }, (_, i) => personalizations[i] ?? {}),
+      { name: !!product.name_field_enabled, number: !!product.number_field_enabled }
+    )
+    for (const line of lines) {
+      addItem({
+        productId: product.id,
+        name: product.name,
+        price: unitPrice.price,
+        originalPrice: unitPrice.originalPrice,
+        quantity: line.quantity,
+        size: selectedSize,
+        color: "Sin color",
+        fabric: selectedFabric || "Sin especificar",
+        personalizationName: line.personalizationName,
+        personalizationNumber: line.personalizationNumber,
+        image: product.images[0],
+      })
+    }
 
     setAlertModal({
       isOpen: true,
@@ -396,43 +414,50 @@ export default function ProductDetail({ params }: { params: Promise<{ id: string
                 </div>
               </div>
 
-              {/* Personalization Name Field */}
-              {product.name_field_enabled && (
+              {/* Personalization: one name and number per unit */}
+              {(product.name_field_enabled || product.number_field_enabled) && (
                 <div>
-                  <label className="block text-sm font-bold mb-3" style={{ color: "var(--gros-black)" }}>
-                    Nombre <span style={{ color: "#999999", fontWeight: "normal" }}>(opcional)</span>
+                  <label className="block text-sm font-bold mb-1" style={{ color: "var(--gros-black)" }}>
+                    Personalización <span style={{ color: "#999999", fontWeight: "normal" }}>(opcional)</span>
                   </label>
-                  <input
-                    type="text"
-                    placeholder="Tal como va escrito en la prenda"
-                    value={personalizationName}
-                    onChange={(e) => setPersonalizationName(e.target.value)}
-                    className="w-full px-3 py-2 border rounded"
-                    style={{ borderColor: "#d0d0d0" }}
-                  />
-                  <p className="text-xs mt-1" style={{ color: "#999999" }}>
-                    Escribe el nombre tal como deseas que aparezca en la prenda
+                  <p className="text-xs mb-3" style={{ color: "#999999" }}>
+                    {quantity > 1
+                      ? `Completá los datos de cada una de las ${quantity} prendas. Las que dejes vacías van sin personalizar.`
+                      : "Escribilo tal como querés que aparezca en la prenda."}
                   </p>
-                </div>
-              )}
-
-              {/* Personalization Number Field */}
-              {product.number_field_enabled && (
-                <div>
-                  <label className="block text-sm font-bold mb-3" style={{ color: "var(--gros-black)" }}>
-                    Número <span style={{ color: "#999999", fontWeight: "normal" }}>(opcional)</span>
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="Ej: 10"
-                    value={personalizationNumber}
-                    onChange={(e) => setPersonalizationNumber(e.target.value)}
-                    className="w-full px-3 py-2 border rounded"
-                    style={{ borderColor: "#d0d0d0" }}
-                  />
-                  <p className="text-xs mt-1" style={{ color: "#999999" }}>
-                    Escribe el número que deseas en la prenda
-                  </p>
+                  <div className="space-y-2 max-h-96 overflow-y-auto pr-1">
+                    {Array.from({ length: quantity }, (_, i) => (
+                      <div key={i} className="flex items-center gap-2">
+                        {quantity > 1 && (
+                          <span className="w-16 shrink-0 text-xs font-bold" style={{ color: "var(--gros-black)" }}>
+                            Prenda {i + 1}
+                          </span>
+                        )}
+                        {product.name_field_enabled && (
+                          <input
+                            type="text"
+                            aria-label={quantity > 1 ? `Nombre de la prenda ${i + 1}` : "Nombre"}
+                            placeholder="Nombre"
+                            value={personalizations[i]?.name ?? ""}
+                            onChange={(e) => updatePersonalization(i, { name: e.target.value })}
+                            className="flex-1 min-w-0 px-3 py-2 border rounded"
+                            style={{ borderColor: "#d0d0d0" }}
+                          />
+                        )}
+                        {product.number_field_enabled && (
+                          <input
+                            type="text"
+                            aria-label={quantity > 1 ? `Número de la prenda ${i + 1}` : "Número"}
+                            placeholder="Número (ej: 10)"
+                            value={personalizations[i]?.number ?? ""}
+                            onChange={(e) => updatePersonalization(i, { number: e.target.value })}
+                            className={`${product.name_field_enabled ? "w-36" : "flex-1"} min-w-0 px-3 py-2 border rounded`}
+                            style={{ borderColor: "#d0d0d0" }}
+                          />
+                        )}
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
 

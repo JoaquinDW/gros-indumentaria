@@ -346,8 +346,8 @@ export default function CheckoutPage() {
               <h2 className="text-2xl font-bold text-gros-black mb-4">Resumen del Pedido</h2>
 
               <div className="space-y-3 mb-6 pb-6 border-b">
-                {items.map((item) => (
-                  <div key={`${item.productId}-${item.size}`} className="text-sm">
+                {items.map((item, index) => (
+                  <div key={index} className="text-sm">
                     <div className="flex justify-between mb-1">
                       <span className="text-gray-700">{item.name}</span>
                       <span className="text-right">
@@ -361,6 +361,13 @@ export default function CheckoutPage() {
                       {item.quantity}x - {item.size} - {item.color}
                       {item.fabric && item.fabric !== "Sin especificar" && ` - ${item.fabric}`}
                     </div>
+                    {(item.personalizationName || item.personalizationNumber) && (
+                      <div className="text-xs text-gros-red">
+                        {[item.personalizationName, item.personalizationNumber && `N° ${item.personalizationNumber}`]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>

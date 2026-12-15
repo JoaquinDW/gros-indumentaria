@@ -73,8 +73,8 @@ export default function CartPage() {
         <div className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-3 gap-8">
           {/* Cart Items */}
           <div className="lg:col-span-2 space-y-4">
-            {items.map((item) => (
-              <Card key={`${item.productId}-${item.size}-${item.color}`} className="p-4">
+            {items.map((item, index) => (
+              <Card key={index} className="p-4">
                 <div className="flex gap-4">
                   <img
                     src={item.image || "/placeholder.svg"}
@@ -98,19 +98,19 @@ export default function CartPage() {
 
                   {/* Quantity and Remove */}
                   <div className="flex flex-col items-end justify-between">
-                    <button onClick={() => removeItem(item.productId)} className="text-red-500 hover:text-red-700 p-2">
+                    <button onClick={() => removeItem(index)} className="text-red-500 hover:text-red-700 p-2">
                       <Trash2 className="h-5 w-5" />
                     </button>
                     <div className="flex items-center gap-2">
                       <button
-                        onClick={() => updateQuantity(item.productId, Math.max(1, item.quantity - 1))}
+                        onClick={() => updateQuantity(index, Math.max(1, item.quantity - 1))}
                         className="h-8 w-8 border border-gray-300 rounded hover:bg-gray-100"
                       >
                         −
                       </button>
                       <span className="font-bold w-8 text-center">{item.quantity}</span>
                       <button
-                        onClick={() => updateQuantity(item.productId, item.quantity + 1)}
+                        onClick={() => updateQuantity(index, item.quantity + 1)}
                         className="h-8 w-8 border border-gray-300 rounded hover:bg-gray-100"
                       >
                         +
