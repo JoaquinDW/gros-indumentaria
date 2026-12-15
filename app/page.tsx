@@ -16,6 +16,8 @@ import { staggerContainer, fadeInUp, scaleIn } from "@/lib/animations"
 import { Sparkles, Zap, Scissors } from "lucide-react"
 import { TiltCard } from "@/components/tilt-card"
 import { GrosBackgroundPattern } from "@/components/gros-background-pattern"
+import { DiscountBadge, PriceTag } from "@/components/price-tag"
+import { priceWithDiscount } from "@/lib/pricing"
 
 export default function Home() {
   const [products, setProducts] = useState<any[]>([])
@@ -199,6 +201,10 @@ export default function Home() {
                               alt={product.name}
                               className="w-full h-64 object-cover"
                             />
+                            {(() => {
+                              const unit = product.price_on_request ? null : priceWithDiscount(product, product.price)
+                              return unit?.discountPercent ? <DiscountBadge percent={unit.discountPercent} /> : null
+                            })()}
                             {/* Red diagonal banner with shimmer */}
                             <div
                               className="absolute top-4 right-0 text-white px-4 py-2 transform rotate-45 origin-right translate-x-12 text-sm font-bold overflow-hidden"
@@ -239,9 +245,11 @@ export default function Home() {
                                 className="text-xl font-bold"
                                 style={{ color: "var(--gros-red)" }}
                               >
-                                {product.price_on_request
-                                  ? "Solicitar cotización"
-                                  : `$${product.price}`}
+                                {(() => {
+                                  const unit = product.price_on_request ? null : priceWithDiscount(product, product.price)
+                                  if (unit) return <PriceTag price={unit.price} originalPrice={unit.originalPrice} />
+                                  return product.price_on_request ? "Solicitar cotización" : `$${product.price}`
+                                })()}
                               </motion.span>
                               <motion.div
                                 whileHover={{ scale: 1.05 }}

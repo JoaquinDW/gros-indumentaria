@@ -1,10 +1,11 @@
 import { type NextRequest, NextResponse } from "next/server"
 import { MercadoPagoConfig, Preference } from "mercadopago"
 import { createClient } from "@supabase/supabase-js"
+import { priceCheckoutItems } from "@/lib/pricing"
 
 export async function POST(request: NextRequest) {
   try {
-    const { items, customerData } = await request.json()
+    const { items: cartItems, customerData } = await request.json()
 
     // Validate access token
     const accessToken = process.env.MERCADOPAGO_ACCESS_TOKEN
@@ -24,6 +25,37 @@ export async function POST(request: NextRequest) {
     })
 
     const preference = new Preference(client)
+
+    // Initialize Supabase client with service role key
+    const supabase = createClient(
+      process.env.NEXT_PUBLIC_SUPABASE_URL!,
+      process.env.SUPABASE_SERVICE_ROLE_KEY!
+    )
+
+    // Price every item from the database (base or fabric price, minus any
+    // active discount). The prices the browser sends are never trusted.
+    if (!Array.isArray(cartItems) || cartItems.length === 0) {
+      return NextResponse.json({ error: "Tu carrito está vacío" }, { status: 400 })
+    }
+    const productIds = [...new Set(cartItems.map((item: any) => Number(item?.productId)))].filter(Number.isInteger)
+    const { data: products, error: productsError } = await supabase
+      .from("products")
+      .select("id, price, price_on_request, fabrics, discount_percent, discount_ends_at, active")
+      .in("id", productIds)
+
+    if (productsError) {
+      console.error("Error loading products for checkout:", productsError)
+      return NextResponse.json(
+        { error: "Error al procesar el pago. Por favor intenta nuevamente." },
+        { status: 500 }
+      )
+    }
+
+    const pricing = priceCheckoutItems(cartItems, products || [])
+    if (!pricing.ok) {
+      return NextResponse.json({ error: pricing.error }, { status: 400 })
+    }
+    const items = pricing.items
 
     // Build items array for Mercado Pago
     const mpItems = items.map((item: any) => {
@@ -114,12 +146,6 @@ export async function POST(request: NextRequest) {
 
     // Create the preference
     const response = await preference.create({ body: preferenceData })
-
-    // Initialize Supabase client with service role key
-    const supabase = createClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.SUPABASE_SERVICE_ROLE_KEY!
-    )
 
     // Create order with "pending" status BEFORE redirecting to MercadoPago
     // This ensures we have a record even if the webhook fails

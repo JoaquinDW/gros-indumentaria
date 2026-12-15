@@ -8,10 +8,11 @@ import { Card } from "@/components/ui/card"
 import { Trash2, ShoppingCart } from "lucide-react"
 import { useCart } from "@/hooks/use-cart"
 import { Navbar } from "@/components/navbar"
+import { PriceTag } from "@/components/price-tag"
 
 export default function CartPage() {
   const router = useRouter()
-  const { items, total, removeItem, updateQuantity, isLoading } = useCart()
+  const { items, total, removeItem, updateQuantity, isLoading } = useCart({ syncPrices: true })
   const [mounted, setMounted] = useState(false)
 
   useEffect(() => {
@@ -92,7 +93,7 @@ export default function CartPage() {
                     {item.personalizationNumber && (
                       <p className="text-sm text-gros-red mb-2">Número: {item.personalizationNumber}</p>
                     )}
-                    <p className="text-lg font-bold text-gros-red">${item.price}</p>
+                    <PriceTag price={item.price} originalPrice={item.originalPrice} priceClassName="text-lg" />
                   </div>
 
                   {/* Quantity and Remove */}

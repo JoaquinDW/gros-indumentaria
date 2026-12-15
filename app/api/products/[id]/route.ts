@@ -1,5 +1,6 @@
 import { type NextRequest, NextResponse } from "next/server"
 import { requireAdmin } from "@/lib/auth/admin"
+import { normalizeDiscountInput } from "@/lib/pricing"
 
 // PATCH - Update a product
 export async function PATCH(
@@ -29,6 +30,8 @@ export async function PATCH(
       active,
       name_field_enabled,
       number_field_enabled,
+      discount_percent,
+      discount_ends_at,
     } = body
 
     // Validate images array if provided
@@ -76,6 +79,17 @@ export async function PATCH(
     if (active !== undefined) updateData.active = active
     if (name_field_enabled !== undefined) updateData.name_field_enabled = name_field_enabled
     if (number_field_enabled !== undefined) updateData.number_field_enabled = number_field_enabled
+
+    // The discount is sent as a pair: the percent (empty or 0 removes it) and
+    // an optional end date.
+    if (discount_percent !== undefined) {
+      const discount = normalizeDiscountInput(discount_percent, discount_ends_at)
+      if (!discount.ok) {
+        return NextResponse.json({ error: discount.error }, { status: 400 })
+      }
+      updateData.discount_percent = discount.discount_percent
+      updateData.discount_ends_at = discount.discount_ends_at
+    }
     updateData.updated_at = new Date().toISOString()
 
     const { data: product, error } = await supabase

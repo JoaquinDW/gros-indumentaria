@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input"
 import { Card } from "@/components/ui/card"
 import { LogOut, Plus, Package, ShoppingCart, ImageIcon, Folder, Users, GripVertical, FileDown, FileSpreadsheet } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
+import { activeDiscountPercent, applyDiscount, discountEndDateInput, formatDiscountEnd } from "@/lib/pricing"
 import { AlertModal } from "@/components/ui/alert-modal"
 import { ConfirmDialog } from "@/components/ui/confirm-dialog"
 import { ImageUpload } from "@/components/ui/image-upload"
@@ -86,6 +87,13 @@ function SortableProductCard({
           <p className="font-bold text-lg" style={{ color: "var(--gros-red)" }}>
             {product.price_on_request ? "Consultar" : `$${product.price}`}
           </p>
+          {!product.price_on_request && product.discount_percent && (
+            <p className="text-xs font-bold" style={{ color: activeDiscountPercent(product) ? "#16a34a" : "#9ca3af" }}>
+              {activeDiscountPercent(product)
+                ? `Oferta -${Number(product.discount_percent)}%${product.discount_ends_at ? ` hasta ${formatDiscountEnd(product.discount_ends_at)}` : ""}`
+                : "Oferta vencida"}
+            </p>
+          )}
         </div>
         <div>
           <p className="text-xs text-gray-500 font-bold">ESTADO</p>
@@ -252,6 +260,9 @@ export default function AdminPage() {
     club_ids: [] as number[],
     name_field_enabled: false,
     number_field_enabled: false,
+    discount_enabled: false,
+    discount_percent: 0,
+    discount_ends_at: "",
   })
   const [editingProduct, setEditingProduct] = useState<number | null>(null)
   const [isProductModalOpen, setIsProductModalOpen] = useState(false)
@@ -845,6 +856,11 @@ export default function AdminPage() {
     doc.save(`pedido-${order.order_number}.pdf`)
   }
 
+  const discountIsInvalid = () =>
+    newProduct.discount_enabled &&
+    !newProduct.price_on_request &&
+    (!(newProduct.discount_percent >= 1) || newProduct.discount_percent > 90)
+
   const addProduct = async () => {
     // Validate required fields - price is only required if not "price on request"
     if (!newProduct.name || !newProduct.category || (!newProduct.price_on_request && newProduct.price <= 0)) {
@@ -855,10 +871,18 @@ export default function AdminPage() {
       })
       return
     }
+    if (discountIsInvalid()) {
+      setAlertModal({ isOpen: true, message: "El descuento debe estar entre 1% y 90%", type: "error" })
+      return
+    }
 
     try {
       // Separate club_ids from product data
-      const { club_ids, ...productData } = newProduct
+      const { club_ids, discount_enabled, ...productData } = newProduct
+      if (!discount_enabled || productData.price_on_request) {
+        productData.discount_percent = 0
+        productData.discount_ends_at = ""
+      }
 
       const response = await fetch("/api/products", {
         method: "POST",
@@ -908,6 +932,9 @@ export default function AdminPage() {
         club_ids: [],
         name_field_enabled: false,
         number_field_enabled: false,
+        discount_enabled: false,
+        discount_percent: 0,
+        discount_ends_at: "",
       })
       setSizesInput("")
       setFabricEntries([{ name: "", price: "" }])
@@ -923,9 +950,17 @@ export default function AdminPage() {
   }
 
   const updateProduct = async (id: number) => {
+    if (discountIsInvalid()) {
+      setAlertModal({ isOpen: true, message: "El descuento debe estar entre 1% y 90%", type: "error" })
+      return
+    }
     try {
       // Separate club_ids from product data
-      const { club_ids, ...productData } = newProduct
+      const { club_ids, discount_enabled, ...productData } = newProduct
+      if (!discount_enabled || productData.price_on_request) {
+        productData.discount_percent = 0
+        productData.discount_ends_at = ""
+      }
 
       const response = await fetch(`/api/products/${id}`, {
         method: "PATCH",
@@ -995,6 +1030,9 @@ export default function AdminPage() {
         club_ids: [],
         name_field_enabled: false,
         number_field_enabled: false,
+        discount_enabled: false,
+        discount_percent: 0,
+        discount_ends_at: "",
       })
       setSizesInput("")
       setFabricEntries([{ name: "", price: "" }])
@@ -1073,6 +1111,10 @@ export default function AdminPage() {
       club_ids: productClubIds,
       name_field_enabled: product.name_field_enabled || false,
       number_field_enabled: product.number_field_enabled || false,
+      price_on_request: product.price_on_request || false,
+      discount_enabled: Number(product.discount_percent) > 0,
+      discount_percent: product.discount_percent ? Number(product.discount_percent) : 0,
+      discount_ends_at: discountEndDateInput(product.discount_ends_at),
     })
     // Populate input fields for editing
     setSizesInput(Array.isArray(product.sizes) ? product.sizes.join(", ") : "")
@@ -1099,6 +1141,7 @@ export default function AdminPage() {
       category: "",
       description: "",
       price: 0,
+      price_on_request: false,
       image_url: "",
       images: [],
       image_positions: [],
@@ -1107,6 +1150,11 @@ export default function AdminPage() {
       lead_time: "7-10 días",
       active: true,
       club_ids: [],
+      name_field_enabled: false,
+      number_field_enabled: false,
+      discount_enabled: false,
+      discount_percent: 0,
+      discount_ends_at: "",
     })
     setSizesInput("")
     setFabricEntries([{ name: "", price: "" }])
@@ -3223,6 +3271,95 @@ export default function AdminPage() {
               </p>
             </div>
           </div>
+          {!newProduct.price_on_request && (
+            <div className="rounded border border-gray-200 p-4 space-y-3">
+              <div className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  id="discount_enabled"
+                  checked={newProduct.discount_enabled}
+                  onChange={(e) =>
+                    setNewProduct({
+                      ...newProduct,
+                      discount_enabled: e.target.checked,
+                      discount_percent: e.target.checked ? newProduct.discount_percent : 0,
+                      discount_ends_at: e.target.checked ? newProduct.discount_ends_at : "",
+                    })
+                  }
+                  className="w-4 h-4"
+                />
+                <label htmlFor="discount_enabled" className="text-sm font-bold" style={{ color: "var(--gros-black)" }}>
+                  Producto en oferta (opcional)
+                </label>
+              </div>
+              {newProduct.discount_enabled && (
+                <>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                      <label htmlFor="discount_percent" className="block text-sm font-medium mb-1">
+                        Descuento (%)
+                      </label>
+                      <Input
+                        id="discount_percent"
+                        type="number"
+                        min={1}
+                        max={90}
+                        value={newProduct.discount_percent || ""}
+                        onChange={(e) =>
+                          setNewProduct({
+                            ...newProduct,
+                            discount_percent: Math.min(90, Math.max(0, Number.parseFloat(e.target.value) || 0)),
+                          })
+                        }
+                        placeholder="Ej: 20"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="discount_ends_at" className="block text-sm font-medium mb-1">
+                        Válido hasta (opcional)
+                      </label>
+                      <Input
+                        id="discount_ends_at"
+                        type="date"
+                        value={newProduct.discount_ends_at}
+                        onChange={(e) => setNewProduct({ ...newProduct, discount_ends_at: e.target.value })}
+                      />
+                    </div>
+                  </div>
+                  <p className="text-xs text-gray-500">
+                    En la tienda se muestra el precio original tachado y al lado el precio con descuento.
+                    {newProduct.discount_ends_at
+                      ? " La oferta termina sola al final del día elegido."
+                      : " Sin fecha, la oferta sigue hasta que la desactives."}
+                  </p>
+                  {newProduct.discount_percent > 0 && (newProduct.price > 0 || Object.keys(newProduct.fabrics).length > 0) && (
+                    <div className="text-sm space-y-1">
+                      {Object.keys(newProduct.fabrics).length > 0
+                        ? Object.entries(newProduct.fabrics).map(([fabric, fabricPrice]) => {
+                            const base = Number(fabricPrice) > 0 ? Number(fabricPrice) : newProduct.price
+                            return base > 0 ? (
+                              <p key={fabric}>
+                                {fabric}: <s className="text-gray-400">${base}</s>{" "}
+                                <strong style={{ color: "var(--gros-red)" }}>
+                                  ${applyDiscount(base, newProduct.discount_percent)}
+                                </strong>
+                              </p>
+                            ) : null
+                          })
+                        : (
+                          <p>
+                            Precio: <s className="text-gray-400">${newProduct.price}</s>{" "}
+                            <strong style={{ color: "var(--gros-red)" }}>
+                              ${applyDiscount(newProduct.price, newProduct.discount_percent)}
+                            </strong>
+                          </p>
+                        )}
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          )}
           <div className="grid grid-cols-1 gap-4">
             <div>
               <label className="block text-sm font-bold mb-2" style={{ color: "var(--gros-black)" }}>

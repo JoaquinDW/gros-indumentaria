@@ -22,7 +22,7 @@ interface Club {
 
 export default function CheckoutPage() {
   const router = useRouter()
-  const { items, total, clearCart } = useCart()
+  const { items, total, clearCart } = useCart({ syncPrices: true })
   const [loading, setLoading] = useState(false)
   const [clubs, setClubs] = useState<Club[]>([])
   const [alertModal, setAlertModal] = useState<{
@@ -350,7 +350,12 @@ export default function CheckoutPage() {
                   <div key={`${item.productId}-${item.size}`} className="text-sm">
                     <div className="flex justify-between mb-1">
                       <span className="text-gray-700">{item.name}</span>
-                      <span className="font-bold">${item.price * item.quantity}</span>
+                      <span className="text-right">
+                        {item.originalPrice !== undefined && item.originalPrice > item.price && (
+                          <s className="mr-2 text-xs text-gray-400">${item.originalPrice * item.quantity}</s>
+                        )}
+                        <span className="font-bold">${item.price * item.quantity}</span>
+                      </span>
                     </div>
                     <div className="text-xs text-gray-500">
                       {item.quantity}x - {item.size} - {item.color}

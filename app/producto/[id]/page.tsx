@@ -9,6 +9,8 @@ import { ChevronLeft, ShoppingCart, MessageCircle } from "lucide-react"
 import { useCart } from "@/hooks/use-cart"
 import { useRouter } from "next/navigation"
 import { AlertModal } from "@/components/ui/alert-modal"
+import { DiscountBadge, PriceTag } from "@/components/price-tag"
+import { formatDiscountEnd, productUnitPrice } from "@/lib/pricing"
 
 export default function ProductDetail({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params)
@@ -25,7 +27,6 @@ export default function ProductDetail({ params }: { params: Promise<{ id: string
   const [quantity, setQuantity] = useState(1)
   const [personalizationName, setPersonalizationName] = useState("")
   const [personalizationNumber, setPersonalizationNumber] = useState("")
-  const [currentPrice, setCurrentPrice] = useState(0)
   const { addItem } = useCart()
   const [alertModal, setAlertModal] = useState<{
     isOpen: boolean
@@ -69,15 +70,10 @@ export default function ProductDetail({ params }: { params: Promise<{ id: string
 
           setProduct(transformedProduct)
 
-          // Set initial fabric and price if available
+          // Preselect the first fabric; the price follows the selected fabric
           const fabricNames = Object.keys(transformedProduct.fabrics)
           if (fabricNames.length > 0) {
-            const firstFabric = fabricNames[0]
-            setSelectedFabric(firstFabric)
-            setCurrentPrice(transformedProduct.fabrics[firstFabric])
-          } else {
-            // If no fabrics, use base price
-            setCurrentPrice(foundProduct.price)
+            setSelectedFabric(fabricNames[0])
           }
         } else {
           setNotFound(true)
@@ -91,13 +87,12 @@ export default function ProductDetail({ params }: { params: Promise<{ id: string
     }
   }
 
-  // Update price when fabric selection changes
   const handleFabricChange = (fabricName: string) => {
     setSelectedFabric(fabricName)
-    if (product.fabrics[fabricName]) {
-      setCurrentPrice(product.fabrics[fabricName])
-    }
   }
+
+  // Unit price for the selected fabric, with the product's discount if active
+  const unitPrice = product ? productUnitPrice(product, selectedFabric || undefined) : null
 
   const handleAddToCart = () => {
     if (!selectedSize) {
@@ -116,10 +111,19 @@ export default function ProductDetail({ params }: { params: Promise<{ id: string
       })
       return
     }
+    if (!unitPrice) {
+      setAlertModal({
+        isOpen: true,
+        message: "Este producto no tiene un precio disponible. Consultanos por WhatsApp.",
+        type: "error",
+      })
+      return
+    }
     addItem({
       productId: product.id,
       name: product.name,
-      price: currentPrice, // Use current price based on selected fabric
+      price: unitPrice.price,
+      originalPrice: unitPrice.originalPrice,
       quantity,
       size: selectedSize,
       color: "Sin color",
@@ -211,9 +215,10 @@ export default function ProductDetail({ params }: { params: Promise<{ id: string
           {/* Image Gallery */}
           <div className="space-y-4">
             <div
-              className="rounded-lg overflow-hidden aspect-[3/4]"
+              className="relative rounded-lg overflow-hidden aspect-[3/4]"
               style={{ backgroundColor: "var(--gros-sand)" }}
             >
+              {unitPrice?.discountPercent && <DiscountBadge percent={unitPrice.discountPercent} className="text-base" />}
               <img
                 src={product.images[selectedImage] || "/placeholder.svg?height=500&width=500&query=product"}
                 alt={product.name}
@@ -274,17 +279,26 @@ export default function ProductDetail({ params }: { params: Promise<{ id: string
                   <span className="text-3xl font-bold" style={{ color: "var(--gros-red)" }}>
                     Solicitar cotización
                   </span>
-                ) : (
+                ) : unitPrice ? (
                   <>
-                    <span className="text-4xl font-bold" style={{ color: "var(--gros-red)" }}>
-                      ${currentPrice}
-                    </span>
+                    <PriceTag
+                      price={unitPrice.price}
+                      originalPrice={unitPrice.originalPrice}
+                      priceClassName="text-4xl"
+                      originalClassName="text-2xl"
+                    />
                     <span className="text-sm" style={{ color: "#999999" }}>
                       por unidad
                     </span>
                   </>
-                )}
+                ) : null}
               </div>
+              {unitPrice?.discountPercent && (
+                <p className="text-sm font-bold mt-2" style={{ color: "var(--gros-red)" }}>
+                  {Math.round(unitPrice.discountPercent)}% OFF
+                  {product.discount_ends_at && ` · Promoción válida hasta el ${formatDiscountEnd(product.discount_ends_at)}`}
+                </p>
+              )}
               <p className="text-sm mt-2" style={{ color: "#999999" }}>
                 Producción: {product.leadTime}
               </p>
@@ -321,7 +335,9 @@ export default function ProductDetail({ params }: { params: Promise<{ id: string
                     Tipo de Tela
                   </label>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                    {Object.entries(product.fabrics).map(([fabricName, price]: [string, any]) => (
+                    {Object.entries(product.fabrics).map(([fabricName]: [string, any]) => {
+                      const fabricPrice = productUnitPrice(product, fabricName)
+                      return (
                       <button
                         key={fabricName}
                         onClick={() => handleFabricChange(fabricName)}
@@ -334,10 +350,18 @@ export default function ProductDetail({ params }: { params: Promise<{ id: string
                       >
                         <div className="flex justify-between items-center">
                           <span>{fabricName}</span>
-                          {!product.price_on_request && <span className="text-sm font-bold">${price}</span>}
+                          {!product.price_on_request && fabricPrice && (
+                            <span className="text-sm font-bold">
+                              {fabricPrice.originalPrice !== undefined && (
+                                <s className="mr-2 font-normal opacity-60">${fabricPrice.originalPrice}</s>
+                              )}
+                              ${fabricPrice.price}
+                            </span>
+                          )}
                         </div>
                       </button>
-                    ))}
+                      )
+                    })}
                   </div>
                 </div>
               )}

@@ -7,6 +7,8 @@ import { Card } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Search } from "lucide-react"
 import { Navbar } from "@/components/navbar"
+import { DiscountBadge, PriceTag } from "@/components/price-tag"
+import { priceWithDiscount } from "@/lib/pricing"
 
 export default function ClubPage() {
   const [searchQuery, setSearchQuery] = useState("")
@@ -166,6 +168,7 @@ export default function ClubPage() {
                   y: 50,
                   scale: 1,
                 }
+                const unit = product.price_on_request ? null : priceWithDiscount(product, product.price)
 
                 return (
                   <Link key={product.id} href={`/producto/${product.id}`}>
@@ -195,6 +198,7 @@ export default function ClubPage() {
                         >
                           PERSONALIZADO
                         </div>
+                        {unit?.discountPercent && <DiscountBadge percent={unit.discountPercent} />}
                       </div>
                       <div className="p-4">
                         <p
@@ -217,12 +221,16 @@ export default function ClubPage() {
                             "Producto personalizable de alta calidad"}
                         </p>
                         <div className="flex items-center justify-between">
-                          <span
-                            className="text-xl font-bold"
-                            style={{ color: "var(--gros-red)" }}
-                          >
-                            {product.price_on_request ? "Solicitar cotización" : `$${product.price}`}
-                          </span>
+                          {unit ? (
+                            <PriceTag price={unit.price} originalPrice={unit.originalPrice} priceClassName="text-xl" />
+                          ) : (
+                            <span
+                              className="text-xl font-bold"
+                              style={{ color: "var(--gros-red)" }}
+                            >
+                              {product.price_on_request ? "Solicitar cotización" : `$${product.price}`}
+                            </span>
+                          )}
                           <Button
                             size="sm"
                             style={{

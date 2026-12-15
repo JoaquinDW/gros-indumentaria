@@ -1,11 +1,14 @@
 "use client"
 
 import { useState, useCallback, useEffect } from "react"
+import { repriceCartLines } from "@/lib/pricing"
 
 export interface CartItem {
   productId: number
   name: string
   price: number
+  /** Price before the product's discount, when one applied. */
+  originalPrice?: number
   quantity: number
   size: string
   color: string
@@ -16,7 +19,7 @@ export interface CartItem {
   image: string
 }
 
-export function useCart() {
+export function useCart({ syncPrices = false }: { syncPrices?: boolean } = {}) {
   const [items, setItems] = useState<CartItem[]>([])
   const [isLoading, setIsLoading] = useState(true)
 
@@ -32,6 +35,26 @@ export function useCart() {
     }
     setIsLoading(false)
   }, [])
+
+  // Bring saved items up to date with current prices and discounts, so a
+  // promotion that started or ended since they were added shows correctly.
+  useEffect(() => {
+    if (!syncPrices || isLoading) return
+    let cancelled = false
+    fetch("/api/products")
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data) => {
+        if (cancelled || !Array.isArray(data?.products)) return
+        setItems((prev) => {
+          const next = repriceCartLines(prev, data.products)
+          return next.some((item, i) => item !== prev[i]) ? next : prev
+        })
+      })
+      .catch((error) => console.error("Error updating cart prices:", error))
+    return () => {
+      cancelled = true
+    }
+  }, [syncPrices, isLoading])
 
   // Save cart to localStorage whenever items change
   useEffect(() => {

@@ -26,6 +26,10 @@ interface Product {
   category: string
   description: string
   price: number
+  price_on_request?: boolean
+  discount_percent?: number | null
+  discount_ends_at?: string | null
+  images?: string[]
   image_url: string
   sizes: string[]
   colors: string[]
@@ -238,6 +242,8 @@ export default function ClubPage() {
                   name={product.name}
                   price={product.price}
                   priceOnRequest={product.price_on_request}
+                  discountPercent={product.discount_percent}
+                  discountEndsAt={product.discount_ends_at}
                   image={(product.images && product.images[0]) || product.image_url || "/placeholder.svg"}
                   category={product.category}
                 />

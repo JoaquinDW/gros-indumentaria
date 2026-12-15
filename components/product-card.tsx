@@ -1,6 +1,8 @@
 import Link from "next/link"
 import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
+import { DiscountBadge, PriceTag } from "@/components/price-tag"
+import { priceWithDiscount } from "@/lib/pricing"
 
 interface ProductCardProps {
   id: number
@@ -8,11 +10,26 @@ interface ProductCardProps {
   category: string
   price: number
   priceOnRequest?: boolean
+  discountPercent?: number | null
+  discountEndsAt?: string | null
   image: string
   description?: string
 }
 
-export function ProductCard({ id, name, category, price, priceOnRequest, image, description }: ProductCardProps) {
+export function ProductCard({
+  id,
+  name,
+  category,
+  price,
+  priceOnRequest,
+  discountPercent,
+  discountEndsAt,
+  image,
+  description,
+}: ProductCardProps) {
+  const unit = priceOnRequest
+    ? null
+    : priceWithDiscount({ discount_percent: discountPercent, discount_ends_at: discountEndsAt }, price)
   return (
     <Link href={`/producto/${id}`}>
       <Card
@@ -25,6 +42,7 @@ export function ProductCard({ id, name, category, price, priceOnRequest, image, 
             alt={name}
             className="w-full h-64 object-cover group-hover:scale-110 transition-transform duration-300"
           />
+          {unit?.discountPercent && <DiscountBadge percent={unit.discountPercent} />}
           <div
             className="absolute top-4 right-0 text-white px-4 py-2 transform rotate-45 origin-right translate-x-12 text-sm font-bold"
             style={{ backgroundColor: "var(--gros-red)" }}
@@ -45,9 +63,13 @@ export function ProductCard({ id, name, category, price, priceOnRequest, image, 
             </p>
           )}
           <div className="flex items-center justify-between">
-            <span className="text-xl font-bold" style={{ color: "var(--gros-red)" }}>
-              {priceOnRequest ? "Solicitar cotización" : `$${price}`}
-            </span>
+            {unit ? (
+              <PriceTag price={unit.price} originalPrice={unit.originalPrice} priceClassName="text-xl" />
+            ) : (
+              <span className="text-xl font-bold" style={{ color: "var(--gros-red)" }}>
+                {priceOnRequest ? "Solicitar cotización" : `$${price}`}
+              </span>
+            )}
             <Button
               size="sm"
               style={{ backgroundColor: "var(--gros-red)", color: "var(--gros-white)" }}

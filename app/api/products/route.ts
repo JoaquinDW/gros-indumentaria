@@ -1,5 +1,6 @@
 import { type NextRequest, NextResponse } from "next/server"
 import { getAdminContext, requireAdmin } from "@/lib/auth/admin"
+import { normalizeDiscountInput } from "@/lib/pricing"
 
 // GET - List all products (admins see all, public sees only active)
 export async function GET() {
@@ -59,6 +60,8 @@ export async function POST(request: NextRequest) {
       active,
       name_field_enabled,
       number_field_enabled,
+      discount_percent,
+      discount_ends_at,
     } = body
 
     // Validate required fields
@@ -80,6 +83,11 @@ export async function POST(request: NextRequest) {
         { error: "El precio es requerido" },
         { status: 400 }
       )
+    }
+
+    const discount = normalizeDiscountInput(discount_percent, discount_ends_at)
+    if (!discount.ok) {
+      return NextResponse.json({ error: discount.error }, { status: 400 })
     }
 
     // Validate images array if provided
@@ -109,6 +117,8 @@ export async function POST(request: NextRequest) {
         active: active !== undefined ? active : true,
         name_field_enabled: name_field_enabled || false,
         number_field_enabled: number_field_enabled || false,
+        discount_percent: discount.discount_percent,
+        discount_ends_at: discount.discount_ends_at,
       })
       .select()
       .single()
