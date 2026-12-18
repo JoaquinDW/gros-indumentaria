@@ -165,3 +165,53 @@ export async function DELETE(
     )
   }
 }
+
+// PATCH - Set the order of a club's products
+// Expects { product_ids: number[] } in the desired display order
+export async function PATCH(
+  request: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const authorization = await requireAdmin()
+    if (!authorization.authorized) return authorization.response
+
+    const { supabase } = authorization
+
+    const { id } = await params
+    const body = await request.json()
+    const { product_ids } = body
+
+    if (!Array.isArray(product_ids)) {
+      return NextResponse.json(
+        { error: "Se requiere un array de product_ids" },
+        { status: 400 }
+      )
+    }
+
+    const results = await Promise.all(
+      product_ids.map((productId: number, index: number) =>
+        supabase
+          .from("club_products")
+          .update({ order_index: index })
+          .eq("club_id", id)
+          .eq("product_id", productId)
+      )
+    )
+
+    const failed = results.find((result) => result.error)
+    if (failed?.error) {
+      return NextResponse.json(
+        { error: "Error al ordenar productos del club", details: failed.error.message },
+        { status: 500 }
+      )
+    }
+
+    return NextResponse.json({ success: true })
+  } catch (error) {
+    return NextResponse.json(
+      { error: "Error al procesar la solicitud" },
+      { status: 500 }
+    )
+  }
+}
