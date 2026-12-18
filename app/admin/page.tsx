@@ -646,6 +646,9 @@ export default function AdminPage() {
         Array.isArray(order.items) && order.items.length > 0 ? order.items : [null]
 
       for (const item of items) {
+        const rawUnitPrice = item?.unit_price ?? item?.price
+        const unitPrice = rawUnitPrice != null && rawUnitPrice !== "" ? Number(rawUnitPrice) : null
+        const quantity = item?.quantity != null ? Number(item.quantity) : null
         rows.push({
           ...baseRow,
           "Producto": item?.product_name ?? item?.name ?? "",
@@ -653,7 +656,8 @@ export default function AdminPage() {
           "Talle": item?.size ?? "",
           "Color": item?.color ?? "",
           "Tela": item?.fabric ?? "",
-          "Precio unitario": item?.unit_price ?? "",
+          "Precio unitario": unitPrice ?? "",
+          "Subtotal": unitPrice != null && quantity != null ? unitPrice * quantity : "",
           "Nombre personalización": item?.personalization_name ?? item?.personalizationName ?? "",
           "Número personalización": item?.personalization_number ?? item?.personalizationNumber ?? "",
           "Texto personalización": item?.customization_text ?? item?.customText ?? "",
@@ -1761,6 +1765,21 @@ export default function AdminPage() {
     )
   }
 
+  const moveClubProduct = (index: number, direction: "up" | "down") => {
+    setClubProducts((prev) => {
+      const target = direction === "up" ? index - 1 : index + 1
+      if (target < 0 || target >= prev.length) return prev
+      const next = [...prev]
+      ;[next[index], next[target]] = [next[target], next[index]]
+      return next
+    })
+  }
+
+  const closeClubProducts = () => {
+    setSelectedClubForProducts(null)
+    setClubProducts([])
+  }
+
   const saveClubProducts = async () => {
     if (!selectedClubForProducts) return
 
@@ -1775,20 +1794,42 @@ export default function AdminPage() {
       // Find products to add
       const toAdd = clubProducts.filter((id: number) => !currentProducts.includes(id))
 
+      const ensureOk = async (res: Response) => {
+        if (!res.ok) {
+          const body = await res.json().catch(() => ({}))
+          throw new Error(body.error || "Error al actualizar productos del club")
+        }
+      }
+
       // Remove products
       for (const productId of toRemove) {
-        await fetch(`/api/clubs/${selectedClubForProducts}/products?product_id=${productId}`, {
-          method: "DELETE",
-        })
+        await ensureOk(
+          await fetch(`/api/clubs/${selectedClubForProducts}/products?product_id=${productId}`, {
+            method: "DELETE",
+          })
+        )
       }
 
       // Add products
       if (toAdd.length > 0) {
-        await fetch(`/api/clubs/${selectedClubForProducts}/products`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ product_ids: toAdd }),
-        })
+        await ensureOk(
+          await fetch(`/api/clubs/${selectedClubForProducts}/products`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ product_ids: toAdd }),
+          })
+        )
+      }
+
+      // Save the display order
+      if (clubProducts.length > 0) {
+        await ensureOk(
+          await fetch(`/api/clubs/${selectedClubForProducts}/products`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ product_ids: clubProducts }),
+          })
+        )
       }
 
       setAlertModal({
@@ -1796,8 +1837,7 @@ export default function AdminPage() {
         message: "Productos del club actualizados exitosamente",
         type: "success",
       })
-      setSelectedClubForProducts(null)
-      setClubProducts([])
+      closeClubProducts()
     } catch (error) {
       setAlertModal({
         isOpen: true,
@@ -2774,6 +2814,7 @@ export default function AdminPage() {
                           <Button
                             size="sm"
                             onClick={() => {
+                              setClubProducts([])
                               setSelectedClubForProducts(club.id)
                               loadClubProducts(club.id)
                             }}
@@ -2805,18 +2846,83 @@ export default function AdminPage() {
                 ))}
               </div>
 
-              {selectedClubForProducts && (
-                <div>
-                  <h2 className="text-2xl font-bold mb-6" style={{ color: "var(--gros-black)" }}>
-                    Asignar Productos a {clubs.find((c) => c.id === selectedClubForProducts)?.name}
-                  </h2>
-
-                  <Card className="p-6 space-y-4">
-                    <p className="text-sm text-gray-600">
-                      Selecciona los productos que pertenecen a este club. Los productos seleccionados aparecerán en la
-                      página del club.
+              <Modal
+                isOpen={selectedClubForProducts !== null}
+                onClose={closeClubProducts}
+                title={`Productos de ${clubs.find((c) => c.id === selectedClubForProducts)?.name ?? ""}`}
+                size="xl"
+              >
+                <div className="space-y-6">
+                  <div>
+                    <h3 className="font-bold mb-1" style={{ color: "var(--gros-black)" }}>
+                      Orden en la página del club ({clubProducts.length})
+                    </h3>
+                    <p className="text-sm text-gray-600 mb-3">
+                      Usá las flechas para cambiar el orden en que se muestran los productos.
                     </p>
+                    {clubProducts.length === 0 ? (
+                      <p className="text-sm text-gray-500 border rounded p-4">
+                        Este club todavía no tiene productos. Seleccionalos abajo.
+                      </p>
+                    ) : (
+                      <ol className="border rounded divide-y">
+                        {clubProducts.map((productId, index) => {
+                          const product = products.find((p) => p.id === productId)
+                          return (
+                            <li key={productId} className="flex items-center gap-3 px-3 py-2">
+                              <span className="w-6 text-right text-sm font-bold" style={{ color: "var(--gros-red)" }}>
+                                {index + 1}
+                              </span>
+                              <div className="flex-1 min-w-0">
+                                <p className="font-bold text-sm truncate" style={{ color: "var(--gros-black)" }}>
+                                  {product?.name ?? `Producto #${productId}`}
+                                </p>
+                                {product?.category && <p className="text-xs text-gray-500">{product.category}</p>}
+                              </div>
+                              <div className="flex gap-1">
+                                <Button
+                                  size="sm"
+                                  onClick={() => moveClubProduct(index, "up")}
+                                  disabled={index === 0}
+                                  aria-label="Subir"
+                                  className="hover:opacity-90"
+                                  style={{ backgroundColor: "var(--gros-red)", color: "var(--gros-white)" }}
+                                >
+                                  ↑
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  onClick={() => moveClubProduct(index, "down")}
+                                  disabled={index === clubProducts.length - 1}
+                                  aria-label="Bajar"
+                                  className="hover:opacity-90"
+                                  style={{ backgroundColor: "var(--gros-red)", color: "var(--gros-white)" }}
+                                >
+                                  ↓
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => toggleProductInClub(productId)}
+                                  className="border-red-500 text-red-500 hover:bg-red-50"
+                                >
+                                  Quitar
+                                </Button>
+                              </div>
+                            </li>
+                          )
+                        })}
+                      </ol>
+                    )}
+                  </div>
 
+                  <div>
+                    <h3 className="font-bold mb-1" style={{ color: "var(--gros-black)" }}>
+                      Asignar productos
+                    </h3>
+                    <p className="text-sm text-gray-600 mb-3">
+                      Seleccioná los productos que pertenecen a este club. Los nuevos se agregan al final de la lista.
+                    </p>
                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 max-h-96 overflow-y-auto border rounded p-4">
                       {products.map((product) => (
                         <label
@@ -2841,29 +2947,26 @@ export default function AdminPage() {
                         </label>
                       ))}
                     </div>
+                  </div>
 
-                    <div className="flex gap-2">
-                      <Button
-                        onClick={saveClubProducts}
-                        className="hover:opacity-90 font-bold"
-                        style={{ backgroundColor: "var(--gros-red)", color: "var(--gros-white)" }}
-                      >
-                        Guardar Productos
-                      </Button>
-                      <Button
-                        onClick={() => {
-                          setSelectedClubForProducts(null)
-                          setClubProducts([])
-                        }}
-                        variant="outline"
-                        className="border-gray-300 text-gray-700 hover:bg-gray-50"
-                      >
-                        Cancelar
-                      </Button>
-                    </div>
-                  </Card>
+                  <div className="flex gap-2">
+                    <Button
+                      onClick={saveClubProducts}
+                      className="hover:opacity-90 font-bold"
+                      style={{ backgroundColor: "var(--gros-red)", color: "var(--gros-white)" }}
+                    >
+                      Guardar Productos
+                    </Button>
+                    <Button
+                      onClick={closeClubProducts}
+                      variant="outline"
+                      className="border-gray-300 text-gray-700 hover:bg-gray-50"
+                    >
+                      Cancelar
+                    </Button>
+                  </div>
                 </div>
-              )}
+              </Modal>
             </div>
           )}
 
