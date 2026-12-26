@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react"
 import Link from "next/link"
-import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { Trash2, ShoppingCart } from "lucide-react"
@@ -11,7 +10,6 @@ import { Navbar } from "@/components/navbar"
 import { PriceTag } from "@/components/price-tag"
 
 export default function CartPage() {
-  const router = useRouter()
   const { items, total, removeItem, updateQuantity, isLoading } = useCart({ syncPrices: true })
   const [mounted, setMounted] = useState(false)
 
@@ -79,7 +77,7 @@ export default function CartPage() {
                   <img
                     src={item.image || "/placeholder.svg"}
                     alt={item.name}
-                    className="h-24 w-24 object-cover rounded bg-gros-sand"
+                    className="h-24 w-24 object-contain rounded bg-gros-sand"
                   />
                   <div className="flex-1">
                     <h3 className="font-bold text-gros-black mb-1">{item.name}</h3>
@@ -134,7 +132,7 @@ export default function CartPage() {
                 </div>
                 <div className="flex justify-between">
                   <span className="text-gray-600">Envío:</span>
-                  <span className="font-bold">Calculado en checkout</span>
+                  <span className="font-bold">A calcular</span>
                 </div>
               </div>
 
@@ -146,7 +144,7 @@ export default function CartPage() {
               <div className="space-y-3">
                 <Link href="/checkout" className="block">
                   <Button className="w-full bg-gros-red text-white hover:bg-gros-maroon font-bold h-12">
-                    Continuar al Checkout
+                    Continuar con la compra
                   </Button>
                 </Link>
                 <Link href="/clubes" className="block">
@@ -157,19 +155,6 @@ export default function CartPage() {
                     Seguir Comprando
                   </Button>
                 </Link>
-              </div>
-
-              <div className="mt-6 pt-6 border-t border-gray-200">
-                <p className="font-bold mb-3 text-gros-black">Pagar directamente:</p>
-                <Button
-                  onClick={() => router.push("/checkout")}
-                  className="w-full bg-blue-500 text-white hover:bg-blue-600 font-bold h-12 mb-2"
-                >
-                  Pagar con Mercado Pago
-                </Button>
-                <p className="text-xs text-gray-500 text-center">
-                  Completarás tus datos en el siguiente paso
-                </p>
               </div>
             </Card>
           </div>

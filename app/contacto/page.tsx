@@ -18,6 +18,7 @@ import {
   fadeInDown,
   scaleIn,
 } from "@/lib/animations"
+import { WHATSAPP_NUMBER } from "@/lib/contact"
 
 export default function ContactPage() {
   const [formData, setFormData] = useState({
@@ -139,7 +140,7 @@ export default function ContactPage() {
                 icon: Phone,
                 title: "Teléfono",
                 content: "+54 3734 443259",
-                link: "https://wa.me/5493734443259",
+                link: `https://wa.me/${WHATSAPP_NUMBER}`,
                 linkText: "Escribir por WhatsApp →",
               },
               {
@@ -460,7 +461,7 @@ export default function ContactPage() {
               viewport={{ once: true }}
               transition={{ duration: 0.6, delay: 0.4 }}
             >
-              <a href="https://wa.me/5493734443259">
+              <a href={`https://wa.me/${WHATSAPP_NUMBER}`}>
                 <MagneticButton
                   size="lg"
                   glow={true}

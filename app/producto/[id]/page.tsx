@@ -12,6 +12,7 @@ import { AlertModal } from "@/components/ui/alert-modal"
 import { DiscountBadge, PriceTag } from "@/components/price-tag"
 import { formatDiscountEnd, productUnitPrice } from "@/lib/pricing"
 import { groupPersonalizations, type Personalization } from "@/lib/personalization"
+import { WHATSAPP_NUMBER } from "@/lib/contact"
 
 export default function ProductDetail({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params)
@@ -473,7 +474,7 @@ export default function ProductDetail({ params }: { params: Promise<{ id: string
                     Agregar al Carrito
                   </Button>
                 )}
-                <a href="https://wa.me/5491234567890?text=Me%20interesa%20este%20producto" className="block">
+                <a href={`https://wa.me/${WHATSAPP_NUMBER}?text=Me%20interesa%20este%20producto`} className="block">
                   <Button
                     className="w-full font-bold h-12"
                     style={{
