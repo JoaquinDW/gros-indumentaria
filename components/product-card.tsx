@@ -36,11 +36,11 @@ export function ProductCard({
         className="h-full overflow-hidden hover:shadow-xl transition-shadow duration-300 cursor-pointer group"
         style={{ backgroundColor: "var(--gros-white)" }}
       >
-        <div className="relative overflow-hidden" style={{ backgroundColor: "var(--gros-sand)" }}>
+        <div className="relative overflow-hidden aspect-[3/4]" style={{ backgroundColor: "var(--gros-white)" }}>
           <img
             src={image || "/placeholder.svg?height=256&width=256&query=product"}
             alt={name}
-            className="w-full h-64 object-cover group-hover:scale-110 transition-transform duration-300"
+            className="w-full h-full object-contain group-hover:scale-110 transition-transform duration-300"
           />
           {unit?.discountPercent && <DiscountBadge percent={unit.discountPercent} />}
           <div

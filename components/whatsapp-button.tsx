@@ -2,6 +2,7 @@
 
 import { MessageCircle } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { WHATSAPP_NUMBER } from "@/lib/contact"
 
 interface WhatsAppButtonProps {
   message?: string
@@ -11,7 +12,7 @@ interface WhatsAppButtonProps {
 
 export function WhatsAppButton({
   message = "Hola Gros Indumentaria! Me interesa conocer más sobre vuestros productos.",
-  phoneNumber = "5493734443259",
+  phoneNumber = WHATSAPP_NUMBER,
   className = "",
 }: WhatsAppButtonProps) {
   const whatsappUrl = `https://wa.me/${phoneNumber}?text=${encodeURIComponent(message)}`

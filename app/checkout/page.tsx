@@ -12,6 +12,7 @@ import { useCart } from "@/hooks/use-cart"
 import { ArrowRight, Loader2 } from "lucide-react"
 import { AlertModal } from "@/components/ui/alert-modal"
 import { GeorefLocationSelector } from "@/components/georef-location-selector"
+import { WHATSAPP_NUMBER } from "@/lib/contact"
 
 interface Club {
   id: number
@@ -165,7 +166,7 @@ export default function CheckoutPage() {
 
       const message = `Hola! Quiero hacer un pedido:\n\n${orderSummary}\n\nTotal: $${total}\n\nDatos de contacto:\nNombre: ${formData.name}\nEmail: ${formData.email}\nTeléfono: ${formData.phone}${deliveryInfo}${formData.notes ? `\n\nNotas: ${formData.notes}` : ""}`
 
-      const whatsappUrl = `https://wa.me/5491234567890?text=${encodeURIComponent(message)}`
+      const whatsappUrl = `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(message)}`
       window.open(whatsappUrl, "_blank")
 
       // Clear cart and redirect to success

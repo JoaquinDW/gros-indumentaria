@@ -188,8 +188,8 @@ export default function Home() {
                           }}
                         >
                           <div
-                            className="relative overflow-hidden"
-                            style={{ backgroundColor: "var(--gros-sand)" }}
+                            className="relative overflow-hidden aspect-[3/4]"
+                            style={{ backgroundColor: "var(--gros-white)" }}
                           >
                             <motion.img
                               whileHover={{ scale: 1.1 }}
@@ -199,7 +199,7 @@ export default function Home() {
                                 "/placeholder.svg?height=256&width=256&query=product"
                               }
                               alt={product.name}
-                              className="w-full h-64 object-cover"
+                              className="w-full h-full object-contain"
                             />
                             {(() => {
                               const unit = product.price_on_request ? null : priceWithDiscount(product, product.price)

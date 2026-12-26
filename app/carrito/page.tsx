@@ -77,7 +77,7 @@ export default function CartPage() {
                   <img
                     src={item.image || "/placeholder.svg"}
                     alt={item.name}
-                    className="h-24 w-24 object-cover rounded bg-gros-sand"
+                    className="h-24 w-24 object-contain rounded bg-gros-sand"
                   />
                   <div className="flex-1">
                     <h3 className="font-bold text-gros-black mb-1">{item.name}</h3>
@@ -144,7 +144,7 @@ export default function CartPage() {
               <div className="space-y-3">
                 <Link href="/checkout" className="block">
                   <Button className="w-full bg-gros-red text-white hover:bg-gros-maroon font-bold h-12">
-                    Finalizar compra
+                    Continuar con la compra
                   </Button>
                 </Link>
                 <Link href="/clubes" className="block">
