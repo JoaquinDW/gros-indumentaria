@@ -190,7 +190,7 @@ export default function CheckoutPage() {
       {/* Header */}
       <header className="bg-gros-red text-white py-8 px-4 md:px-8">
         <div className="max-w-7xl mx-auto">
-          <h1 className="text-4xl font-bold font-serif">Checkout</h1>
+          <h1 className="text-4xl font-bold font-serif">Finalizar compra</h1>
         </div>
       </header>
 
